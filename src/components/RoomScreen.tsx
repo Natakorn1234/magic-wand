@@ -3,26 +3,21 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Interpolator, STALE_MS } from "@/lib/interpolator";
 import { joinRoom, type RoomStatus } from "@/lib/realtime";
-import { parsePhoneStep, parseTilt, type PhoneStep } from "@/lib/room";
+import { parseTilt } from "@/lib/room";
 import { tiltToPoint } from "@/lib/wand-math";
 import { Qr } from "./Qr";
 import { WandCanvas } from "./WandCanvas";
 
-type Stage = "waiting" | PhoneStep | "playing" | "lost";
+type Stage = "waiting" | "joined" | "playing" | "lost";
 
 const ANNOUNCEMENT: Record<Stage, string> = {
   waiting: "รอมือถือสแกน",
   joined: "มือถือเข้าห้องแล้ว",
-  aiming: "เล็งหัวมือถือมาที่วงกลางจอ",
   playing: "ไม้พร้อมใช้",
   lost: "ไม่ได้รับสัญญาณจากไม้",
 };
 
-const STEPS = [
-  "สแกน QR ด้วยกล้องมือถือ",
-  "แตะเปิดเซนเซอร์ในมือถือ",
-  "เล็งวงแหวนที่จะขึ้นกลางจอนี้ แล้วแตะ",
-];
+const STEPS = ["สแกน QR ด้วยกล้องมือถือ", "แตะเปิดเซนเซอร์ แล้วโบกได้เลย"];
 
 const noSubscription = () => () => {};
 const readOrigin = () => process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
@@ -44,7 +39,7 @@ export function RoomScreen({ room }: { room: string }) {
     const connection = joinRoom(room, {
       onStatus(next) {
         setStatus(next);
-        // ถ้าจอคอมเพิ่งรีเฟรช ให้มือถือที่อยู่ในห้องบอกซ้ำว่าอยู่ขั้นไหน
+        // ถ้าจอคอมเพิ่งรีเฟรช ให้มือถือที่อยู่ในห้องบอกซ้ำว่ามาแล้ว
         if (next === "connected") connection.send("screen", {});
       },
       onMessage(event, payload) {
@@ -52,8 +47,7 @@ export function RoomScreen({ room }: { room: string }) {
         const inUse = now - lastTiltAt < STALE_MS;
 
         if (event === "phone") {
-          const step = parsePhoneStep(payload);
-          if (step && !inUse) setStage(step);
+          if (!inUse) setStage("joined");
           return;
         }
         if (event !== "tilt") return;
@@ -69,7 +63,7 @@ export function RoomScreen({ room }: { room: string }) {
         lastTiltAt = now;
         playing = true;
         interpolator.push({ t: tilt.t, ...tiltToPoint(tilt) }, now);
-        setStage(tilt.aim ? "aiming" : "playing");
+        setStage("playing");
       },
     });
 
@@ -96,11 +90,6 @@ export function RoomScreen({ room }: { room: string }) {
       </p>
 
       {inviting && <Invite room={room} link={link} joined={stage === "joined"} />}
-
-      <div className="target" data-visible={stage === "aiming"} aria-hidden>
-        <span className="target-ring" />
-        <p>เล็งหัวมือถือมาที่วงนี้</p>
-      </div>
 
       {status === "error" && (
         <p className="room-error" role="alert">

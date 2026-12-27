@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRoomCode, isRoomCode, parsePhoneStep, parseTilt } from "@/lib/room";
+import { createRoomCode, isRoomCode, parseTilt } from "@/lib/room";
 import { startMockRealtime } from "./mock-realtime.mjs";
 
 describe("รหัสห้อง", () => {
@@ -18,16 +18,13 @@ describe("รหัสห้อง", () => {
 
 describe("ตรวจข้อความที่รับเข้ามา", () => {
   it("รับค่าปกติ และจำกัดมุมที่เกิน", () => {
-    expect(parseTilt({ id: "a", t: 1, yaw: 10, pitch: -5 })).toEqual({ id: "a", t: 1, yaw: 10, pitch: -5, aim: false });
-    expect(parseTilt({ id: "a", t: 1, yaw: 0, pitch: 0, aim: true })?.aim).toBe(true);
-    expect(parsePhoneStep({ step: "aiming" })).toBe("aiming");
+    expect(parseTilt({ id: "a", t: 1, yaw: 10, pitch: -5 })).toEqual({ id: "a", t: 1, yaw: 10, pitch: -5 });
     expect(parseTilt({ id: "a", t: 1, yaw: 9999, pitch: 0 })?.yaw).toBe(80);
   });
 
   it("ทิ้งค่าที่ใช้ไม่ได้", () => {
     for (const bad of [null, "x", {}, { id: "a", t: 1, yaw: NaN, pitch: 0 }, { id: 1, t: 1, yaw: 0, pitch: 0 }]) {
       expect(parseTilt(bad)).toBeNull();
-      expect(parsePhoneStep(bad)).toBeNull();
     }
   });
 });

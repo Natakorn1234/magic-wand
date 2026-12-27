@@ -6,7 +6,7 @@ const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 export const isSupabaseConfigured = Boolean(url && key);
 
-/** screen = จอคอมเข้าห้อง, phone = มือถืออยู่ขั้นไหน, tilt = ค่าเอียง */
+/** screen = จอคอมเข้าห้อง, phone = มือถืออยู่ในห้องแต่ยังไม่เริ่มโบก, tilt = ค่าเอียง */
 const ROOM_EVENTS = ["screen", "phone", "tilt"] as const;
 export type RoomEvent = (typeof ROOM_EVENTS)[number];
 export type RoomStatus = "connecting" | "connected" | "error";

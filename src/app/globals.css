@@ -253,52 +253,6 @@ button {
   margin-top: 0.5rem;
 }
 
-/* วงแหวนเล็ง: วงเดียวกับปุ่มในมือถือ หุบเข้าหาจุดแสงเมื่อตั้งศูนย์เสร็จ */
-.target {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 300ms var(--ease);
-}
-
-.target > * {
-  grid-area: 1 / 1;
-}
-
-.target-ring {
-  position: relative;
-  width: 11rem;
-  height: 11rem;
-  border: 2px solid var(--gold);
-  border-radius: 50%;
-  transform: scale(0.5);
-  transition: transform 300ms var(--ease);
-}
-
-.target-ring::after {
-  content: "";
-  position: absolute;
-  inset: calc(50% - 4px);
-  border-radius: 50%;
-  background: var(--cream);
-}
-
-.target p {
-  margin-top: 17rem;
-  font-size: clamp(1.25rem, 1.75vw, 2rem);
-}
-
-.target[data-visible="true"] {
-  opacity: 1;
-}
-
-.target[data-visible="true"] .target-ring {
-  transform: none;
-}
-
 .room-error {
   position: fixed;
   top: 1.5rem;
@@ -359,7 +313,6 @@ button {
   text-align: center;
   user-select: none;
   -webkit-user-select: none;
-  -webkit-touch-callout: none;
 }
 
 .wand-status {
@@ -379,7 +332,6 @@ button {
   border: 2px solid var(--gold);
   border-radius: 50%;
   background: var(--raised);
-  touch-action: none;
   transition:
     background-color 150ms var(--ease),
     border-color 150ms var(--ease),
@@ -401,13 +353,11 @@ button {
   font-weight: 600;
 }
 
-/* ตั้งศูนย์แล้ว ป้ายหลบลงล่าง เหลือที่ให้จุดแสง */
+/* โบกอยู่ ป้ายหลบลงล่าง เหลือที่ให้จุดแสง */
 .ring[data-live="true"] .ring-label {
   position: absolute;
-  inset: auto 0 18%;
-  color: var(--secondary);
-  font-size: 1rem;
-  font-weight: 400;
+  inset: auto 0 16%;
+  font-size: 1.125rem;
 }
 
 .ring-light {

@@ -19,7 +19,6 @@ vi.mock("@/lib/sensor", () => ({ requestSensorAccess: async () => "granted" }));
 
 let root: Root;
 const ring = () => document.querySelector<HTMLButtonElement>(".ring")!;
-const press = (type: string) => act(() => ring().dispatchEvent(new Event(type, { bubbles: true })));
 const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const sent = (event: string) => send.mock.calls.filter(([name]) => name === event).map(([, payload]) => payload);
 const tilt = (alpha: number) =>
@@ -45,35 +44,28 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("บอกจอคอมทีละขั้น และบอกซ้ำเมื่อจอคอมเพิ่งเข้าห้อง", async () => {
-  expect(sent("phone")).toEqual([{ step: "joined" }, { step: "aiming" }]);
+it("บอกจอคอมว่ามาแล้ว และบอกซ้ำเมื่อจอคอมเพิ่งเข้าห้อง", async () => {
+  expect(sent("phone")).toHaveLength(1);
   await act(() => handlers.onMessage("screen"));
-  expect(sent("phone").at(-1)).toEqual({ step: "aiming" });
-  expect(sent("phone")).toHaveLength(3);
+  expect(sent("phone")).toHaveLength(2);
 });
 
-it("เริ่มส่ง 20 ครั้ง/วินาทีหลังตั้งศูนย์เท่านั้น", async () => {
-  await tick(1000);
+it("ตั้งกลางจอให้เองโดยไม่ต้องแตะ แล้วส่ง 20 ครั้ง/วินาที", async () => {
+  await tick(500);
   expect(sent("tilt")).toHaveLength(0);
-  await press("pointerdown");
-  await press("pointerup");
   await tick(1000);
   expect(sent("tilt")).toHaveLength(20);
+  expect(sent("tilt").at(-1)).toMatchObject({ yaw: 0, pitch: 0 });
 });
 
-it("ตั้งศูนย์ใหม่แล้วยังเป็นไม้อันเดิม และบอกจอคอมให้แสดงเป้าระหว่างกดค้าง", async () => {
-  await press("pointerdown");
-  await press("pointerup");
+it("แตะแล้วแสงกลับกลางจอ โดยยังเป็นไม้อันเดิม", async () => {
+  await tick(500);
   await tilt(30);
   await tick(100);
   const before = sent("tilt").at(-1);
-  expect(before).toMatchObject({ yaw: 10, aim: false });
+  expect(before).toMatchObject({ yaw: 10 });
 
-  await press("pointerdown");
+  await act(() => ring().click());
   await tick(100);
-  expect(sent("tilt").at(-1)).toMatchObject({ yaw: 10, aim: true });
-
-  await press("pointerup");
-  await tick(100);
-  expect(sent("tilt").at(-1)).toMatchObject({ id: before.id, yaw: 0, aim: false });
+  expect(sent("tilt").at(-1)).toMatchObject({ id: before.id, yaw: 0 });
 });

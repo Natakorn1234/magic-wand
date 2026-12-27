@@ -1,90 +1,132 @@
 import { describe, expect, it } from "vitest";
 import {
   calibrate,
-  deviceRightVector,
-  forwardVector,
+  deviceAxes,
   HALF_RANGE_DEG,
   MAX_TILT_DEG,
   pointToPixel,
   tiltFrom,
   tiltToPoint,
+  type Orientation,
   type Vec3,
 } from "@/lib/wand-math";
 
 type Matrix = number[][];
 const RAD = Math.PI / 180;
 
-// คูณเมทริกซ์ตรง ๆ ตามนิยาม W3C เพื่อตรวจสูตรที่กระจายไว้แล้วในโค้ดจริง
 const multiply = (a: Matrix, b: Matrix): Matrix =>
   a.map((row) => b[0].map((_, j) => row.reduce((sum, v, k) => sum + v * b[k][j], 0)));
 
-function rotation(alpha: number, beta: number, gamma: number): Matrix {
-  const [ca, sa] = [Math.cos(alpha * RAD), Math.sin(alpha * RAD)];
-  const [cb, sb] = [Math.cos(beta * RAD), Math.sin(beta * RAD)];
-  const [cg, sg] = [Math.cos(gamma * RAD), Math.sin(gamma * RAD)];
-  const rz = [[ca, -sa, 0], [sa, ca, 0], [0, 0, 1]];
-  const rx = [[1, 0, 0], [0, cb, -sb], [0, sb, cb]];
-  const ry = [[cg, 0, sg], [0, 1, 0], [-sg, 0, cg]];
-  return multiply(multiply(rz, rx), ry);
+const about = {
+  x: (deg: number): Matrix => {
+    const [s, c] = [Math.sin(deg * RAD), Math.cos(deg * RAD)];
+    return [[1, 0, 0], [0, c, -s], [0, s, c]];
+  },
+  y: (deg: number): Matrix => {
+    const [s, c] = [Math.sin(deg * RAD), Math.cos(deg * RAD)];
+    return [[c, 0, s], [0, 1, 0], [-s, 0, c]];
+  },
+  z: (deg: number): Matrix => {
+    const [s, c] = [Math.sin(deg * RAD), Math.cos(deg * RAD)];
+    return [[c, -s, 0], [s, c, 0], [0, 0, 1]];
+  },
+};
+
+/** นิยาม W3C คูณเมทริกซ์ตรง ๆ ใช้ตรวจสูตรที่กระจายไว้แล้วในโค้ดจริง */
+const toMatrix = ({ alpha, beta, gamma }: Orientation) =>
+  multiply(multiply(about.z(alpha), about.x(beta)), about.y(gamma));
+
+/** เมทริกซ์ -> มุมที่เซนเซอร์จะรายงาน (gamma อยู่ใน -90 ถึง 90 ตามมาตรฐาน) */
+function toOrientation(m: Matrix): Orientation {
+  const side = m[2][2] >= 0 ? 1 : -1;
+  const beta = Math.asin(Math.max(-1, Math.min(1, m[2][1]))) / RAD;
+  return {
+    alpha: Math.atan2(-side * m[0][1], side * m[1][1]) / RAD,
+    beta: side > 0 ? beta : 180 - beta,
+    gamma: Math.atan2(-side * m[2][0], side * m[2][2]) / RAD,
+  };
 }
 
-const expectVec = (actual: Vec3, expected: number[]) =>
-  actual.forEach((v, i) => expect(v).toBeCloseTo(expected[i], 10));
+// ผู้ใช้หันหน้าไปทางแกน y ของห้อง ขวามือคือแกน x
+const GRIPS: Record<string, Matrix> = {
+  "แบนแบบรีโมท": about.x(0),
+  "รีโมทชี้ลงเล็กน้อย": about.x(-30),
+  "เอียงดูจอ 45 องศา": about.x(45),
+  "ถือดูปกติ 60 องศา": about.x(60),
+  "ตั้งตรงแบบถ่ายรูป": about.x(90),
+  "เอนเกินตั้งตรง": about.x(110),
+  "ตั้งและเอียงข้อมือ": multiply(about.y(25), about.x(70)),
+  "แนวนอน หัวเครื่องไปทางซ้าย": multiply(about.x(70), about.z(90)),
+  "แนวนอน หัวเครื่องไปทางขวา": multiply(about.x(50), about.z(-90)),
+};
 
-describe("ทิศของมือถือ", () => {
-  it("ตรงกับเมทริกซ์ Rz(α)·Rx(β)·Ry(γ) ทุกท่า", () => {
-    for (let alpha = 0; alpha < 360; alpha += 45)
-      for (let beta = -180; beta < 180; beta += 30)
-        for (let gamma = -90; gamma < 90; gamma += 30) {
-          const r = rotation(alpha, beta, gamma);
-          expectVec(forwardVector({ alpha, beta, gamma }), r.map((row) => row[1]));
-          expectVec(deviceRightVector({ alpha, beta, gamma }), r.map((row) => row[0]));
-        }
+it("แกนของเครื่องตรงกับเมทริกซ์ Rz(α)·Rx(β)·Ry(γ) ทุกท่า", () => {
+  for (let alpha = 0; alpha < 360; alpha += 45)
+    for (let beta = -180; beta < 180; beta += 30)
+      for (let gamma = -90; gamma < 90; gamma += 30) {
+        const m = toMatrix({ alpha, beta, gamma });
+        deviceAxes({ alpha, beta, gamma }).forEach((axis, column) =>
+          axis.forEach((v, row) => expect(v).toBeCloseTo(m[row][column], 10)),
+        );
+      }
+});
+
+describe.each(Object.entries(GRIPS))("ถือท่า: %s", (_name, pose) => {
+  // หมุนมือในห้องจริง แล้วแปลงกลับเป็นมุมที่เซนเซอร์จะรายงาน
+  const move = (turn: Matrix) => toOrientation(multiply(turn, pose));
+  const calibration = calibrate(toOrientation(pose));
+
+  it("เริ่มที่กลางจอพอดี", () => {
+    const { yaw, pitch } = tiltFrom(toOrientation(pose), calibration);
+    expect(yaw).toBeCloseTo(0, 6);
+    expect(pitch).toBeCloseTo(0, 6);
+  });
+
+  it("หันขวาหรือซ้ายกี่องศา แสงไปเท่านั้น", () => {
+    for (const degrees of [-25, -5, 10, 25]) {
+      const { yaw, pitch } = tiltFrom(move(about.z(-degrees)), calibration);
+      expect(yaw).toBeCloseTo(degrees, 6);
+      expect(pitch).toBeCloseTo(0, 6);
+    }
+  });
+
+  it("เงยหรือก้มกี่องศา แสงขึ้นลงเท่านั้น", () => {
+    for (const degrees of [-15, -5, 10, 15]) {
+      const { yaw, pitch } = tiltFrom(move(about.x(degrees)), calibration);
+      expect(yaw).toBeCloseTo(0, 6);
+      expect(pitch).toBeCloseTo(degrees, 6);
+    }
   });
 });
 
-describe("มุมเทียบกับจุดตั้งศูนย์", () => {
-  const center = { alpha: 40, beta: 5, gamma: 0 };
-
-  it("ตั้งศูนย์แล้วได้ 0 ไม่ว่าถือท่าไหน", () => {
-    for (const o of [center, { alpha: 359, beta: -20, gamma: 60 }, { alpha: 10, beta: 90, gamma: 5 }]) {
-      const tilt = tiltFrom(o, calibrate(o));
-      expect(tilt.yaw).toBeCloseTo(0, 10);
-      expect(tilt.pitch).toBeCloseTo(0, 10);
-    }
-  });
-
-  it("หันขวาเป็นบวก หันซ้ายเป็นลบ เงยขึ้นเป็นบวก", () => {
-    const level = { alpha: 40, beta: 0, gamma: 0 };
-    const cal = calibrate(level);
-    expect(tiltFrom({ ...level, alpha: 30 }, cal).yaw).toBeCloseTo(10, 10);
-    expect(tiltFrom({ ...level, alpha: 50 }, cal).yaw).toBeCloseTo(-10, 10);
-    expect(tiltFrom({ ...level, beta: 15 }, cal).pitch).toBeCloseTo(15, 10);
-  });
-
+describe("กรณีพิเศษ", () => {
   it("ไม่กระโดดตอน alpha ข้าม 0/360", () => {
-    const cal = calibrate({ alpha: 2, beta: 0, gamma: 0 });
-    expect(tiltFrom({ alpha: 358, beta: 0, gamma: 0 }, cal).yaw).toBeCloseTo(4, 10);
+    const calibration = calibrate({ alpha: 2, beta: 50, gamma: 0 });
+    expect(tiltFrom({ alpha: 358, beta: 50, gamma: 0 }, calibration).yaw).toBeCloseTo(4, 6);
   });
 
-  it("บิดข้อมือ (gamma) แล้วแสงไม่ขยับ", () => {
-    const cal = calibrate(center);
-    const moved = { ...center, alpha: 30, beta: 12 };
-    expect(tiltFrom({ ...moved, gamma: 70 }, cal)).toEqual(tiltFrom(moved, cal));
-  });
-
-  it("แกนอ้างอิงตั้งฉากกันและยาว 1 แม้ชี้ขึ้นตรง ๆ", () => {
-    for (const beta of [0, 45, 85, 90, -90]) {
-      const { forward, right, up } = calibrate({ alpha: 123, beta, gamma: 20 });
-      const d = (a: Vec3, b: Vec3) => a.reduce((s, v, i) => s + v * b[i], 0);
-      for (const v of [forward, right, up]) expect(d(v, v)).toBeCloseTo(1, 10);
-      expect(d(forward, right)).toBeCloseTo(0, 10);
-      expect(d(forward, up)).toBeCloseTo(0, 10);
+  it("ถือแบบรีโมทแล้วบิดข้อมือ 30 องศา แสงยังขึ้นลงได้เกือบตรง", () => {
+    for (const roll of [-30, 30]) {
+      const pose = multiply(about.x(10), about.y(roll));
+      const calibration = calibrate(toOrientation(pose));
+      const { yaw, pitch } = tiltFrom(toOrientation(multiply(about.x(15), pose)), calibration);
+      expect(Math.abs(yaw)).toBeLessThan(1);
+      expect(Math.abs(pitch - 15)).toBeLessThan(1);
     }
+  });
+
+  it("แกนอ้างอิงตั้งฉากกันและยาว 1 ทุกท่า รวมท่าที่หาทิศยาก", () => {
+    const d = (a: Vec3, b: Vec3) => a.reduce((sum, v, i) => sum + v * b[i], 0);
+    for (const beta of [-90, 0, 45, 90, 180])
+      for (const gamma of [-90, -45, 0, 45, 89]) {
+        const { forward, right, laser } = calibrate({ alpha: 123, beta, gamma });
+        for (const v of [forward, right, laser]) expect(d(v, v)).toBeCloseTo(1, 6);
+        expect(d(forward, right)).toBeCloseTo(0, 6);
+      }
   });
 
   it("หันหลังให้จอก็ยังได้ค่าที่ใช้ได้", () => {
-    const tilt = tiltFrom({ alpha: 200, beta: 5, gamma: 0 }, calibrate(center));
+    const tilt = tiltFrom({ alpha: 200, beta: 5, gamma: 0 }, calibrate({ alpha: 40, beta: 5, gamma: 0 }));
     expect(Math.abs(tilt.yaw)).toBeLessThanOrEqual(MAX_TILT_DEG);
     expect(Math.abs(tilt.pitch)).toBeLessThanOrEqual(MAX_TILT_DEG);
   });

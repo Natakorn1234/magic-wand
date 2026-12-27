@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { joinRoom, type RoomConnection, type RoomStatus } from "@/lib/realtime";
-import { createRoomCode, type PhoneStep } from "@/lib/room";
+import { createRoomCode } from "@/lib/room";
 import { requestSensorAccess, type SensorAccess } from "@/lib/sensor";
 import {
   calibrate,
@@ -14,6 +14,8 @@ import {
 
 const SEND_INTERVAL_MS = 50; // 20 ครั้ง/วินาที
 const SENSOR_TIMEOUT_MS = 2000;
+/** รอให้เซนเซอร์นิ่งก่อนตั้งกลางจอครั้งแรกให้เอง */
+const SETTLE_MS = 500;
 
 type SensorState = SensorAccess | "off" | "asking" | "ready";
 
@@ -32,7 +34,7 @@ const STATUS_TEXT: Record<RoomStatus, string> = {
 const round = (value: number) => Math.round(value * 100) / 100;
 
 export function WandController({ room }: { room: string }) {
-  // รหัสไม้ต้องคงเดิมแม้ตั้งศูนย์ใหม่ ไม่อย่างนั้นจอคอมจะคิดว่าเป็นไม้อันอื่น
+  // รหัสไม้ต้องคงเดิมแม้ตั้งกลางจอใหม่ ไม่อย่างนั้นจอคอมจะคิดว่าเป็นไม้อันอื่น
   const [id] = useState(createRoomCode);
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [screensSeen, setScreensSeen] = useState(0);
@@ -40,7 +42,6 @@ export function WandController({ room }: { room: string }) {
   const [calibration, setCalibration] = useState<Calibration | null>(null);
   const connection = useRef<RoomConnection | null>(null);
   const latest = useRef<{ orientation: Orientation; at: number } | null>(null);
-  const holding = useRef(false);
   const light = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -54,11 +55,10 @@ export function WandController({ room }: { room: string }) {
     return () => joined.leave();
   }, [room]);
 
-  // บอกจอคอมว่าอยู่ขั้นไหน จนกว่าจะเริ่มส่งค่าเอียงซึ่งบอกแทนได้เอง
-  const step: PhoneStep = sensor === "ready" ? "aiming" : "joined";
+  // บอกจอคอมว่ามือถือมาแล้ว จนกว่าจะเริ่มส่งค่าเอียงซึ่งบอกแทนได้เอง
   useEffect(() => {
-    if (status === "connected" && !calibration) connection.current?.send("phone", { step });
-  }, [status, step, calibration, screensSeen]);
+    if (status === "connected" && !calibration) connection.current?.send("phone", {});
+  }, [status, calibration, screensSeen]);
 
   const listening = sensor === "granted" || sensor === "ready";
   useEffect(() => {
@@ -96,7 +96,6 @@ export function WandController({ room }: { room: string }) {
         t: round(t),
         yaw: round(yaw),
         pitch: round(pitch),
-        aim: holding.current,
       });
     }, SEND_INTERVAL_MS);
     return () => clearInterval(timer);
@@ -125,39 +124,31 @@ export function WandController({ room }: { room: string }) {
     setSensor(await requestSensorAccess());
   };
 
+  /** ท่าที่ถืออยู่ตอนนี้กลายเป็นกลางจอ */
   const setCenter = () => {
-    holding.current = false;
     if (!latest.current) return;
     setCalibration(calibrate(latest.current.orientation));
+  };
+
+  // ครั้งแรกตั้งกลางจอให้เอง ผู้ใช้จึงโบกได้ทันทีโดยไม่ต้องเล็ง
+  const ready = sensor === "ready";
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(setCenter, SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
+
+  const recenter = () => {
+    setCenter();
     navigator.vibrate?.(30);
   };
 
-  // กดค้าง = จอคอมแสดงเป้า, ปล่อย = ตั้งศูนย์ ใช้ pointer เพราะ iOS อาจไม่ส่ง click หลังกดค้าง
-  const aimHandlers = {
-    onPointerDown: () => {
-      holding.current = true;
-    },
-    onPointerUp: () => {
-      if (holding.current) setCenter();
-    },
-    onPointerCancel: () => {
-      holding.current = false;
-    },
-    // detail เป็น 0 เมื่อสั่งจากคีย์บอร์ดหรือโปรแกรมช่วยอ่านจอ ซึ่งไม่มี pointer
-    onClick: (event: MouseEvent) => {
-      if (event.detail === 0) setCenter();
-    },
-  };
-
-  const ready = sensor === "ready";
   const problem = SENSOR_PROBLEM[sensor];
   const view = problem
     ? { button: "ลองอีกครั้ง", title: "ใช้เซนเซอร์ไม่ได้", help: problem }
-    : !ready
-      ? { button: "เปิดเซนเซอร์", title: "ให้มือถือรู้ว่าชี้ไปทางไหน", help: "ถ้ามีหน้าต่างถาม ให้กดอนุญาต" }
-      : !calibration
-        ? { button: "แตะตั้งศูนย์", title: "เล็งวงกลางจอคอม", help: "ชี้หัวมือถือไปที่วงแหวน แล้วแตะ" }
-        : { button: "ตั้งศูนย์ใหม่", title: "โบกได้เลย", help: "ถ้าแสงเบี้ยว ให้กดวงนี้ค้าง\nเล็งวงกลางจอคอม แล้วปล่อย" };
+    : calibration
+      ? { button: "พาแสงกลับกลางจอ", title: "โบกได้เลย", help: "ถือท่าไหนก็ได้ที่ถนัด\nถ้าแสงเบี้ยว แตะวงนี้" }
+      : { button: "เปิดเซนเซอร์", title: "ให้มือถือรู้ว่าโบกไปทางไหน", help: "ถ้ามีหน้าต่างถาม ให้กดอนุญาต" };
 
   return (
     <main className="wand">
@@ -168,9 +159,8 @@ export function WandController({ room }: { room: string }) {
       <button
         className="ring"
         data-live={calibration !== null}
-        disabled={sensor === "asking" || sensor === "granted"}
-        onContextMenu={(event) => event.preventDefault()}
-        {...(ready ? aimHandlers : { onClick: askForSensor })}
+        disabled={!calibration && (sensor === "asking" || listening)}
+        onClick={calibration ? recenter : askForSensor}
       >
         <span className="ring-label">{view.button}</span>
         <span ref={light} className="ring-light" aria-hidden />

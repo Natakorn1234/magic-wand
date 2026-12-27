@@ -12,11 +12,13 @@ export interface Orientation {
   gamma: number;
 }
 
-/** แกนอ้างอิงที่จำไว้ตอนกด "ตั้งศูนย์" ทั้งสามตั้งฉากกันและยาว 1 */
+/** สิ่งที่จำไว้ตอนตั้งกลางจอ */
 export interface Calibration {
+  /** ทิศตรงไปหาจอ และทิศขวามือของผู้ใช้ ในแนวราบของห้อง */
   forward: Vec3;
   right: Vec3;
-  up: Vec3;
+  /** เลเซอร์สมมติที่ติดกับเครื่อง (พิกัดของเครื่อง) ตอนตั้งกลางจอชี้ไปทาง forward พอดี */
+  laser: Vec3;
 }
 
 /** มุมที่ไม้เบนจากศูนย์ (องศา) ขวาและขึ้นเป็นบวก */
@@ -54,44 +56,50 @@ const normalize = (v: Vec3): Vec3 => {
 export const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
-/** ทิศของหัวมือถือ (แกน y ของเครื่อง) ในพิกัดโลก ไม่ขึ้นกับ gamma */
-export function forwardVector({ alpha, beta }: Orientation): Vec3 {
-  const a = alpha * RAD;
-  const b = beta * RAD;
-  return [-Math.sin(a) * Math.cos(b), Math.cos(a) * Math.cos(b), Math.sin(b)];
-}
-
-/** ทิศของขอบขวามือถือ (แกน x ของเครื่อง) ในพิกัดโลก */
-export function deviceRightVector({ alpha, beta, gamma }: Orientation): Vec3 {
-  const a = alpha * RAD;
-  const b = beta * RAD;
-  const g = gamma * RAD;
+/**
+ * แกนทั้งสามของเครื่องในพิกัดห้อง (คอลัมน์ของเมทริกซ์ Rz(α)·Rx(β)·Ry(γ))
+ * x = ขอบขวา, y = ขอบบน, z = พุ่งออกจากหน้าจอมือถือ
+ */
+export function deviceAxes({ alpha, beta, gamma }: Orientation): [Vec3, Vec3, Vec3] {
+  const [sa, ca] = [Math.sin(alpha * RAD), Math.cos(alpha * RAD)];
+  const [sb, cb] = [Math.sin(beta * RAD), Math.cos(beta * RAD)];
+  const [sg, cg] = [Math.sin(gamma * RAD), Math.cos(gamma * RAD)];
   return [
-    Math.cos(a) * Math.cos(g) - Math.sin(a) * Math.sin(b) * Math.sin(g),
-    Math.sin(a) * Math.cos(g) + Math.cos(a) * Math.sin(b) * Math.sin(g),
-    -Math.cos(b) * Math.sin(g),
+    [ca * cg - sa * sb * sg, sa * cg + ca * sb * sg, -cb * sg],
+    [-sa * cb, ca * cb, sb],
+    [ca * sg + sa * sb * cg, sa * sg - ca * sb * cg, cb * cg],
   ];
 }
 
-/** จำท่าปัจจุบันเป็นจุดกลางจอ */
+const UP: Vec3 = [0, 0, 1];
+
+/** ขอบข้างยกสูงเกินนี้ (sin 37 องศา) ถือว่าจับแนวนอน ต่ำกว่านี้คือแค่บิดข้อมือ */
+const LANDSCAPE_LIFT = 0.6;
+
+/** ให้ท่าที่ถืออยู่ตอนนี้เป็นกลางจอ */
 export function calibrate(orientation: Orientation): Calibration {
-  const forward = forwardVector(orientation);
-  const horizontal = Math.hypot(forward[0], forward[1]);
-  // ปกติ "ขวา" คือแนวราบที่ตั้งฉากกับทิศที่ชี้ แต่ถ้าชี้เกือบตรงขึ้นหรือลง
-  // แนวราบจะหาไม่ได้ จึงใช้ขอบขวาของตัวเครื่องแทน (ตั้งฉากกับ forward อยู่แล้ว)
-  const right =
-    horizontal > 0.2
-      ? normalize([forward[1], -forward[0], 0])
-      : normalize(deviceRightVector(orientation));
-  return { forward, right, up: cross(right, forward) };
+  const [x, y, z] = deviceAxes(orientation);
+
+  // ขวามือของผู้ใช้คือขอบขวาของเครื่องเมื่อถือแนวตั้ง หรือขอบบน/ล่างเมื่อถือแนวนอน
+  // ดูจากแรงโน้มถ่วง ไม่ใช้ screen.orientation เพราะจออาจหมุนเองระหว่างโบกหรือถูกล็อกไว้
+  const lift = x[2];
+  const landscape = Math.abs(lift) > LANDSCAPE_LIFT && Math.abs(lift) > Math.abs(y[2]);
+  const side = landscape ? y : x;
+  const sign = landscape && lift > 0 ? -1 : 1;
+  const right = normalize([side[0] * sign, side[1] * sign, 0]);
+
+  const forward = cross(UP, right);
+  return { forward, right, laser: [dot(forward, x), dot(forward, y), dot(forward, z)] };
 }
 
-/** มุมที่ไม้เบนไปจากท่าที่ตั้งศูนย์ไว้ */
-export function tiltFrom(orientation: Orientation, calibration: Calibration): Tilt {
-  const direction = forwardVector(orientation);
-  const ahead = dot(direction, calibration.forward);
-  const yaw = Math.atan2(dot(direction, calibration.right), ahead) / RAD;
-  const pitch = Math.atan2(dot(direction, calibration.up), ahead) / RAD;
+/** มุมที่ไม้เบนไปจากท่าที่ตั้งกลางจอไว้ */
+export function tiltFrom(orientation: Orientation, { forward, right, laser }: Calibration): Tilt {
+  const [x, y, z] = deviceAxes(orientation);
+  const along = (axis: Vec3) =>
+    laser[0] * dot(x, axis) + laser[1] * dot(y, axis) + laser[2] * dot(z, axis);
+  const ahead = along(forward);
+  const yaw = Math.atan2(along(right), ahead) / RAD;
+  const pitch = Math.atan2(along(UP), ahead) / RAD;
   return {
     yaw: clamp(yaw, -MAX_TILT_DEG, MAX_TILT_DEG),
     pitch: clamp(pitch, -MAX_TILT_DEG, MAX_TILT_DEG),
