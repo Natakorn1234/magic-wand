@@ -1,10 +1,14 @@
 :root {
   color-scheme: dark;
   --night: #14100b;
+  --raised: #221c14;
+  --line: rgb(246 234 210 / 0.12);
   --cream: #f6ead2;
-  --muted: #b3a488;
+  --secondary: #b3a488;
+  --muted: #8f8269;
   --gold: #ffc45c;
   --ember: #ff9b73;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 * {
@@ -19,42 +23,64 @@ body {
   font-family: var(--font-body), sans-serif;
   font-size: 1.125rem;
   line-height: 1.6;
+  overscroll-behavior: none;
 }
 
 h1 {
   font-family: var(--font-display), serif;
   font-weight: 400;
   line-height: 1.35;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
 }
 
 button {
-  font: inherit;
-  color: inherit;
   cursor: pointer;
   touch-action: manipulation;
 }
 
-button:focus-visible {
-  outline: 3px solid var(--cream);
-  outline-offset: 3px;
+:focus-visible {
+  outline: 2px solid var(--cream);
+  outline-offset: 4px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .button {
-  padding: 0.75rem 2rem;
+  display: inline-flex;
+  align-items: center;
+  height: 3rem;
+  padding: 0 1.5rem;
   border: 0;
   border-radius: 0.5rem;
   background: var(--gold);
   color: var(--night);
   font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 150ms var(--ease),
+    transform 150ms var(--ease);
 }
 
-.button:hover {
-  background: var(--cream);
-}
-
-.button:disabled {
-  opacity: 0.5;
-  cursor: default;
+.button:active {
+  transform: scale(0.97);
 }
 
 .scene {
@@ -65,16 +91,15 @@ button:focus-visible {
 }
 
 .notice {
-  text-wrap: balance;
   max-width: 30rem;
   color: var(--ember);
   font-size: 1rem;
 }
 
-.room-code {
-  color: var(--gold);
+.code {
+  color: var(--cream);
   font-weight: 600;
-  letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 
 /* หน้าแรก */
@@ -82,22 +107,69 @@ button:focus-visible {
   min-height: 100dvh;
   display: grid;
   align-items: end;
-  padding: clamp(1.5rem, 6vw, 5rem);
+  padding: clamp(1.5rem, 5vw, 5rem);
 }
 
 .home-content {
   position: relative;
-  display: grid;
-  gap: 1rem;
-  justify-items: start;
 }
 
 .home h1 {
-  font-size: clamp(3rem, 9vw, 7rem);
+  margin-bottom: 0.5rem;
+  font-size: clamp(3rem, 8vw, 6rem);
 }
 
-.home .button {
-  margin-top: 0.75rem;
+.on-computer,
+.on-phone {
+  max-width: 32rem;
+  color: var(--secondary);
+  font-size: 1.25rem;
+}
+
+.on-computer .button {
+  margin-top: 2rem;
+  font-size: 1.125rem;
+}
+
+.on-phone {
+  display: none;
+  font-size: 1.125rem;
+}
+
+.join {
+  margin-top: 2rem;
+}
+
+.join-row {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+
+.join input {
+  flex: 1;
+  min-width: 0;
+  height: 3rem;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--raised);
+  color: var(--cream);
+  text-transform: uppercase;
+}
+
+.join input[aria-invalid="true"] {
+  border-color: var(--ember);
+}
+
+@media (pointer: coarse) and (max-width: 767px) {
+  .on-computer {
+    display: none;
+  }
+
+  .on-phone {
+    display: block;
+  }
 }
 
 /* จอคอม */
@@ -110,19 +182,121 @@ button:focus-visible {
 
 .invite {
   position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 0.5rem;
-  text-align: center;
-}
-
-.invite h1 {
-  margin-top: 1rem;
-  font-size: 2.25rem;
+  display: flex;
+  align-items: center;
+  gap: clamp(2rem, 5vw, 5rem);
 }
 
 .qr {
+  display: block;
+  aspect-ratio: 1;
   border-radius: 0.75rem;
+  background: var(--cream);
+  fill: var(--night);
+}
+
+.invite .qr {
+  flex: none;
+  width: min(42vw, 64dvh, 32rem);
+}
+
+.invite-text {
+  max-width: 34rem;
+}
+
+.invite h1 {
+  font-size: clamp(2rem, 3.25vw, 3.75rem);
+}
+
+.steps {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0 2rem;
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: var(--muted);
+  font-size: clamp(1.125rem, 1.4vw, 1.625rem);
+  transition: color 300ms var(--ease);
+}
+
+.steps li[aria-current] {
+  color: var(--cream);
+}
+
+.step-ring {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.steps li[aria-current] .step-ring {
+  border-color: var(--gold);
+}
+
+.invite-code {
+  color: var(--secondary);
+  font-size: 1.125rem;
+}
+
+.invite .notice {
+  margin-top: 0.5rem;
+}
+
+/* วงแหวนเล็ง: วงเดียวกับปุ่มในมือถือ หุบเข้าหาจุดแสงเมื่อตั้งศูนย์เสร็จ */
+.target {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 300ms var(--ease);
+}
+
+.target > * {
+  grid-area: 1 / 1;
+}
+
+.target-ring {
+  position: relative;
+  width: 11rem;
+  height: 11rem;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  transform: scale(0.5);
+  transition: transform 300ms var(--ease);
+}
+
+.target-ring::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 4px);
+  border-radius: 50%;
+  background: var(--cream);
+}
+
+.target p {
+  margin-top: 17rem;
+  font-size: clamp(1.25rem, 1.75vw, 2rem);
+}
+
+.target[data-visible="true"] {
+  opacity: 1;
+}
+
+.target[data-visible="true"] .target-ring {
+  transform: none;
 }
 
 .room-error {
@@ -133,36 +307,63 @@ button:focus-visible {
   text-align: center;
 }
 
-.button-quiet {
+.room-corner {
   position: fixed;
-  right: 1.5rem;
-  bottom: 1.5rem;
-  padding: 0.5rem 0.75rem;
-  border: 0;
-  background: none;
-  color: var(--muted);
+  right: 1rem;
+  bottom: 1rem;
+  display: grid;
+  justify-items: end;
+  gap: 0.5rem;
 }
 
-.button-quiet:hover {
+.qr-card {
+  width: 15rem;
+  margin-right: 0.5rem;
+  color: var(--secondary);
+  font-size: 1rem;
+}
+
+.qr-card p {
+  margin-top: 0.75rem;
+  text-wrap: balance;
+}
+
+.toolbar {
+  display: flex;
+}
+
+.toolbar button {
+  height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--secondary);
+  font-size: 1rem;
+  transition: color 150ms var(--ease);
+}
+
+.qr-card[data-alert="true"] {
   color: var(--cream);
+  font-size: 1.125rem;
 }
 
 /* มือถือ */
 .wand {
   min-height: 100dvh;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr 1fr;
   justify-items: center;
-  align-items: center;
-  gap: 1.5rem;
-  padding: 1.5rem 1.5rem max(2.5rem, env(safe-area-inset-bottom));
+  gap: 2rem;
+  padding: 1.5rem;
   text-align: center;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .wand-status {
-  color: var(--muted);
+  color: var(--secondary);
   font-size: 1rem;
 }
 
@@ -170,24 +371,142 @@ button:focus-visible {
   color: var(--ember);
 }
 
-.wand-help {
-  text-wrap: balance;
-  max-width: 20rem;
-  min-height: 5rem;
+.ring {
+  position: relative;
+  align-self: end;
+  width: min(72vw, 44dvh, 18rem);
+  aspect-ratio: 1;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  background: var(--raised);
+  touch-action: none;
+  transition:
+    background-color 150ms var(--ease),
+    border-color 150ms var(--ease),
+    transform 150ms var(--ease);
 }
 
-.center-button {
-  width: min(70vw, 18rem);
-  aspect-ratio: 1;
-  border: 0;
+.ring:active {
+  background: #33291a;
+  transform: scale(0.97);
+}
+
+.ring:disabled {
+  border-color: var(--line);
+  cursor: default;
+}
+
+.ring-label {
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+
+/* ตั้งศูนย์แล้ว ป้ายหลบลงล่าง เหลือที่ให้จุดแสง */
+.ring[data-live="true"] .ring-label {
+  position: absolute;
+  inset: auto 0 18%;
+  color: var(--secondary);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.ring-light {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+}
+
+.ring-light::after {
+  content: "";
+  width: 1.5rem;
+  height: 1.5rem;
   border-radius: 50%;
   background: var(--gold);
-  color: var(--night);
-  font-family: var(--font-display), serif;
-  font-size: 1.75rem;
-  transition: transform 120ms ease-out;
 }
 
-.center-button:active {
-  transform: scale(0.95);
+.ring[data-live="true"] .ring-light {
+  display: grid;
+}
+
+.wand-text {
+  max-width: 20rem;
+}
+
+.wand-text h1 {
+  font-size: 1.625rem;
+}
+
+.wand-text p {
+  margin-top: 0.5rem;
+  color: var(--secondary);
+  text-wrap: balance;
+  white-space: pre-line;
+}
+
+.wand-text[role="alert"] h1 {
+  color: var(--ember);
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .wand {
+    grid-template: auto 1fr / auto auto;
+    align-content: center;
+    justify-content: center;
+    align-items: center;
+    gap: 1rem 3rem;
+    text-align: left;
+  }
+
+  .wand-status {
+    grid-column: 1 / -1;
+  }
+
+  .ring {
+    align-self: center;
+    width: 60dvh;
+  }
+}
+
+/* ลิงก์ผิด */
+.missing {
+  min-height: 100dvh;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 0.5rem;
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.missing p {
+  margin-bottom: 1.5rem;
+  color: var(--secondary);
+}
+
+@media (hover: hover) {
+  .button:hover {
+    background: var(--cream);
+  }
+
+  .toolbar button:hover {
+    color: var(--cream);
+  }
+}
+
+@media (max-width: 767px) {
+  .invite {
+    flex-direction: column;
+  }
+
+  .invite .qr {
+    width: min(72vw, 44dvh);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 1ms !important;
+  }
 }

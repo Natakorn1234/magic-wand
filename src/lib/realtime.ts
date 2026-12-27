@@ -6,8 +6,9 @@ const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 export const isSupabaseConfigured = Boolean(url && key);
 
-/** hello = มือถือเข้าห้องแล้ว, tilt = ค่าเอียง */
-export type RoomEvent = "hello" | "tilt";
+/** screen = จอคอมเข้าห้อง, phone = มือถืออยู่ขั้นไหน, tilt = ค่าเอียง */
+const ROOM_EVENTS = ["screen", "phone", "tilt"] as const;
+export type RoomEvent = (typeof ROOM_EVENTS)[number];
 export type RoomStatus = "connecting" | "connected" | "error";
 
 export interface RoomHandlers {
@@ -42,7 +43,7 @@ export function joinRoom(room: string, { onStatus, onMessage }: RoomHandlers): R
   let connected = false;
   let left = false;
 
-  for (const event of ["hello", "tilt"] as const) {
+  for (const event of ROOM_EVENTS) {
     channel.on("broadcast", { event }, ({ payload }) => onMessage?.(event, payload));
   }
 

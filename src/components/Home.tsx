@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createRoomCode } from "@/lib/room";
+import { useState, type FormEvent } from "react";
+import { createRoomCode, isRoomCode } from "@/lib/room";
 import type { Point } from "@/lib/wand-math";
 import { WandCanvas } from "./WandCanvas";
 
@@ -20,11 +21,19 @@ export function Home({ configured }: { configured: boolean }) {
       <WandCanvas readPoint={demoPoint} />
       <div className="home-content">
         <h1>ไม้กายสิทธิ์</h1>
-        <p>ใช้มือถือแทนไม้ โบกแล้ววาดแสงบนจอนี้</p>
         {configured ? (
-          <button className="button" onClick={() => router.push(`/room/${createRoomCode()}`)}>
-            สร้างห้อง
-          </button>
+          <>
+            <div className="on-computer">
+              <p>โบกมือถือ แล้ววาดแสงบนจอนี้ ไม่ต้องลงแอป</p>
+              <button className="button" onClick={() => router.push(`/room/${createRoomCode()}`)}>
+                สร้างห้อง
+              </button>
+            </div>
+            <div className="on-phone">
+              <p>เปิดเว็บนี้บนจอคอมแล้วกดสร้างห้อง จากนั้นใช้มือถือเครื่องนี้สแกน QR</p>
+              <JoinByCode onJoin={(code) => router.push(`/wand/${code}`)} />
+            </div>
+          </>
         ) : (
           <p className="notice">
             ยังไม่ได้ตั้งค่า Supabase ให้คัดลอก <code>.env.example</code> เป็น <code>.env.local</code>{" "}
@@ -33,5 +42,41 @@ export function Home({ configured }: { configured: boolean }) {
         )}
       </div>
     </main>
+  );
+}
+
+function JoinByCode({ onJoin }: { onJoin: (code: string) => void }) {
+  const [invalid, setInvalid] = useState(false);
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get("code")).trim().toUpperCase();
+    if (isRoomCode(code)) onJoin(code);
+    else setInvalid(true);
+  };
+
+  return (
+    <form className="join" onSubmit={submit}>
+      <label htmlFor="code">หรือใส่รหัสห้อง</label>
+      <div className="join-row">
+        <input
+          id="code"
+          name="code"
+          maxLength={8}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? "code-error" : undefined}
+          onChange={() => setInvalid(false)}
+        />
+        <button className="button">เข้าห้อง</button>
+      </div>
+      {invalid && (
+        <p id="code-error" className="notice" role="alert">
+          รหัสไม่ถูกต้อง ดูรหัส 8 ตัวข้าง QR บนจอคอม
+        </p>
+      )}
+    </form>
   );
 }
