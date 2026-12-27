@@ -4,8 +4,11 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Interpolator, STALE_MS } from "@/lib/interpolator";
 import { joinRoom, type RoomStatus } from "@/lib/realtime";
 import { parseTilt } from "@/lib/room";
+import type { ReadPoint, ReadSpell } from "@/lib/scene";
+import { SpellReader, type Spell } from "@/lib/spells";
 import { tiltToPoint } from "@/lib/wand-math";
 import { Qr } from "./Qr";
+import { SpellGuide, SPELLS } from "./SpellGuide";
 import { WandCanvas } from "./WandCanvas";
 
 type Stage = "waiting" | "joined" | "playing" | "lost";
@@ -19,12 +22,25 @@ const ANNOUNCEMENT: Record<Stage, string> = {
 
 const STEPS = ["สแกน QR ด้วยกล้องมือถือ", "แตะเปิดเซนเซอร์ แล้วโบกได้เลย"];
 
+/** ป้ายคาถาสว่างค้างไว้เท่านี้หลังร่าย */
+const CAST_LABEL_MS = 1600;
+
 const noSubscription = () => () => {};
 const readOrigin = () => process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
 
 export function RoomScreen({ room }: { room: string }) {
   const [interpolator] = useState(() => new Interpolator());
-  const readPoint = useCallback((now: number) => interpolator.read(now), [interpolator]);
+  const readPoint = useCallback<ReadPoint>((now) => interpolator.read(now), [interpolator]);
+  const [spellReader] = useState(() => new SpellReader());
+  const [cast, setCast] = useState<Spell | null>(null);
+  const readSpell = useCallback<ReadSpell>(
+    (now, point) => {
+      const spell = spellReader.read(now, point);
+      if (spell) setCast(spell);
+      return spell;
+    },
+    [spellReader],
+  );
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [stage, setStage] = useState<Stage>("waiting");
   const [qrOpen, setQrOpen] = useState(false);
@@ -80,16 +96,24 @@ export function RoomScreen({ room }: { room: string }) {
     };
   }, [room, interpolator]);
 
+  useEffect(() => {
+    if (!cast) return;
+    const timer = setTimeout(() => setCast(null), CAST_LABEL_MS);
+    return () => clearTimeout(timer);
+  }, [cast]);
+
   const inviting = stage === "waiting" || stage === "joined";
 
   return (
     <main className="room">
-      <WandCanvas readPoint={readPoint} />
+      <WandCanvas readPoint={readPoint} readSpell={readSpell} />
       <p className="sr-only" role="status">
-        {ANNOUNCEMENT[stage]}
+        {cast ? `ร่าย${SPELLS[cast.kind].effect}` : ANNOUNCEMENT[stage]}
       </p>
 
       {inviting && <Invite room={room} link={link} joined={stage === "joined"} />}
+
+      {stage === "playing" && <SpellGuide active={cast?.kind ?? null} />}
 
       {status === "error" && (
         <p className="room-error" role="alert">

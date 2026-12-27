@@ -1,17 +1,19 @@
+import { DRAG, firework, GRAVITY, lightning, sparks, star, type Particle } from "./effects";
+import type { Spell, SpellKind } from "./spells";
 import { pointToPixel, type Point } from "./wand-math";
 
-interface Particle extends Point {
-  vx: number;
-  vy: number;
-  size: number;
-  age: number;
-  life: number;
+/** คาถาที่กำลังแสดงอยู่ (พิกเซล) */
+interface Cast {
+  kind: SpellKind;
+  outline: Point[];
+  center: Point;
+  at: number;
+  bolts: Point[][];
 }
 
-const MAX_PARTICLES = 1200;
+const MAX_PARTICLES = 1600;
 const TRAIL_MS = 260;
-const GRAVITY = 70;
-const DRAG = 1.6;
+const CAST_MS = 900;
 
 // จากร้อนไปเย็น: ขาวนวล -> ทอง -> ถ่านแดง
 const HEAT = ["255, 246, 220", "255, 196, 92", "214, 88, 40"];
@@ -30,15 +32,22 @@ function glowSprite(rgb: string): HTMLCanvasElement {
   return sprite;
 }
 
-/** เริ่มวาด และคืนฟังก์ชันสำหรับหยุด readPoint คืน null เมื่อไม่มีไม้ */
+/** ตำแหน่งไม้ตอนนี้ หรือ null เมื่อไม่มีไม้ */
+export type ReadPoint = (now: number) => Point | null;
+/** คาถาที่เพิ่งร่ายสำเร็จในเฟรมนี้ */
+export type ReadSpell = (now: number, point: Point | null) => Spell | null;
+
+/** เริ่มวาด และคืนฟังก์ชันสำหรับหยุด */
 export function startScene(
   canvas: HTMLCanvasElement,
-  readPoint: (now: number) => Point | null,
+  readPoint: ReadPoint,
+  readSpell?: ReadSpell,
 ): () => void {
   const ctx = canvas.getContext("2d")!;
   const sprites = HEAT.map(glowSprite);
   const particles: Particle[] = [];
   let trail: (Point & { at: number })[] = [];
+  let casts: Cast[] = [];
   let head: Point | null = null;
   let brightness = 0;
   let emission = 0;
@@ -51,6 +60,7 @@ export function startScene(
     canvas.height = Math.round(canvas.clientHeight * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     trail = [];
+    casts = [];
     head = null;
   };
   const observer = new ResizeObserver(resize);
@@ -90,6 +100,7 @@ export function startScene(
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.age += dt;
+      if (p.age < 0) continue;
       if (p.age >= p.life) {
         // สลับตัวท้ายมาแทน ไม่ต้องเลื่อนทั้ง array
         particles[i] = particles[particles.length - 1];
@@ -102,7 +113,86 @@ export function startScene(
       p.y += p.vy * dt;
       const remaining = 1 - p.age / p.life;
       const heat = remaining > 0.85 ? 0 : remaining > 0.35 ? 1 : 2;
-      glow(sprites[heat], p, p.size * (0.5 + remaining * 0.5), remaining);
+      const size = p.size * (0.5 + remaining * 0.5);
+      glow(sprites[heat], p, size, remaining);
+      if (!p.streak) continue;
+      for (const back of [0.014, 0.028]) {
+        const behind = { x: p.x - p.vx * back, y: p.y - p.vy * back };
+        glow(sprites[heat], behind, size * 0.8, remaining * 0.5);
+      }
+    }
+  };
+
+  const startCast = ({ kind, points }: Spell, now: number) => {
+    const { clientWidth: width, clientHeight: height } = canvas;
+    const outline = points.map((p) => pointToPixel(p, width, height));
+    const center = {
+      x: outline.reduce((sum, p) => sum + p.x, 0) / outline.length,
+      y: outline.reduce((sum, p) => sum + p.y, 0) / outline.length,
+    };
+    const radius = Math.max(...outline.map((p) => Math.hypot(p.x - center.x, p.y - center.y)));
+
+    let bolts: Point[][] = [];
+    if (kind === "circle") particles.push(...firework(center, Math.max(radius * 1.5, width * 0.15)));
+    if (kind === "triangle") particles.push(...star(center, Math.max(radius * 1.8, width * 0.18)));
+    if (kind === "zigzag") {
+      const sky = { x: center.x + (Math.random() - 0.5) * width * 0.2, y: -20 };
+      // วาดไว้สูงแค่ไหน ฟ้าก็ผ่าลงมาเกือบถึงขอบล่าง
+      const ground = { x: center.x, y: Math.max(height * 0.76, ...outline.map((p) => p.y)) };
+      bolts = lightning(sky, ground);
+      particles.push(...sparks(ground, width * 0.12));
+    }
+    casts.push({ kind, outline, center, at: now, bolts });
+  };
+
+  const strokeGlow = (path: Path2D, width: number, alpha: number) => {
+    for (const [rgb, spread, strength] of [
+      [HEAT[2], 5, 0.22],
+      [HEAT[1], 2.2, 0.5],
+      [HEAT[0], 0.7, 1],
+    ] as const) {
+      ctx.globalAlpha = alpha * strength;
+      ctx.strokeStyle = `rgb(${rgb})`;
+      ctx.lineWidth = width * spread;
+      ctx.stroke(path);
+    }
+  };
+
+  const straight = (points: Point[]) => {
+    const path = new Path2D();
+    for (const { x, y } of points) path.lineTo(x, y);
+    return path;
+  };
+
+  /** โค้งผ่านกึ่งกลางของจุดที่ติดกัน เส้นที่วาดด้วยมือจึงไม่เห็นเป็นเหลี่ยม */
+  const smooth = (points: Point[], closed: boolean) => {
+    const path = new Path2D();
+    const list = closed ? [...points, points[0], points[1]] : points;
+    if (!closed) path.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < list.length; i++) {
+      const [a, b] = [list[i - 1], list[i]];
+      const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (closed && i === 1) path.moveTo(middle.x, middle.y);
+      else path.quadraticCurveTo(a.x, a.y, middle.x, middle.y);
+    }
+    return path;
+  };
+
+  /** เส้นที่วาดสว่างวาบให้รู้ว่าจับรูปได้ ตามด้วยแสงวาบเฉพาะจุด ไม่กะพริบทั้งจอ */
+  const drawCasts = (now: number) => {
+    casts = casts.filter((cast) => now - cast.at < CAST_MS);
+    ctx.lineCap = ctx.lineJoin = "round";
+    for (const { kind, outline, center, at, bolts } of casts) {
+      const fade = (1 - (now - at) / CAST_MS) ** 2;
+      strokeGlow(smooth(outline, kind !== "zigzag"), 5, fade);
+      if (bolts.length === 0) {
+        glow(sprites[1], center, 220, fade * 0.6);
+        continue;
+      }
+      const [main, ...branches] = bolts;
+      strokeGlow(straight(main), 6, fade);
+      for (const branch of branches) strokeGlow(straight(branch), 2.5, fade * 0.8);
+      glow(sprites[1], main[main.length - 1], 340, fade * 0.7);
     }
   };
 
@@ -150,11 +240,15 @@ export function startScene(
     }
     trail = trail.filter((p) => now - p.at < TRAIL_MS);
 
+    const spell = readSpell?.(now, point);
+    if (spell) startCast(spell, now);
+
     ctx.globalCompositeOperation = "source-over";
     ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
     // บวกสีเข้าด้วยกัน จุดที่แสงซ้อนกันจึงสว่างขึ้นเหมือนแสงจริง
     ctx.globalCompositeOperation = "lighter";
     drawParticles(dt);
+    drawCasts(now);
     drawRibbon(now);
     if (head && brightness > 0.01) {
       const flicker = 1 + Math.sin(now / 90) * 0.04;
